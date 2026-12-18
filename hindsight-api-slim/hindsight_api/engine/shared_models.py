@@ -93,7 +93,6 @@ class SharedModelSpec(BaseModel):
     model_name: str
     force_cpu: bool
     trust_remote_code: bool
-    max_concurrent: int
     # Reranker only; left at these values for embeddings.
     fp16: bool = False
     bucket_batching: bool = False
@@ -360,7 +359,6 @@ class SharedLocalEmbeddings(Embeddings):
             model_name=local.model_name,
             force_cpu=local.force_cpu,
             trust_remote_code=local.trust_remote_code,
-            max_concurrent=local.max_concurrent,
         )
         # The in-process provider has no request timeout; this only bounds a hung server.
         self._handle = _SharedHandle(spec, local.initialize, start_timeout=_start_timeout(), request_timeout=600.0)
@@ -403,7 +401,6 @@ class SharedLocalCrossEncoder(CrossEncoderModel):
             model_name=local.model_name,
             force_cpu=local.force_cpu,
             trust_remote_code=local.trust_remote_code,
-            max_concurrent=LocalSTCrossEncoder._max_concurrent,
             fp16=local.fp16,
             bucket_batching=local.bucket_batching,
             batch_size=local.batch_size,
@@ -466,12 +463,10 @@ async def _serve(spec: SharedModelSpec) -> None:
             model_name=spec.model_name,
             force_cpu=spec.force_cpu,
             trust_remote_code=spec.trust_remote_code,
-            max_concurrent=spec.max_concurrent,
         )
     else:
         model = LocalSTCrossEncoder(
             model_name=spec.model_name,
-            max_concurrent=spec.max_concurrent,
             force_cpu=spec.force_cpu,
             trust_remote_code=spec.trust_remote_code,
             fp16=spec.fp16,

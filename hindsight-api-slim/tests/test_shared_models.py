@@ -33,7 +33,6 @@ def _spec(**overrides: object) -> SharedModelSpec:
         "model_name": "BAAI/bge-small-en-v1.5",
         "force_cpu": False,
         "trust_remote_code": False,
-        "max_concurrent": 4,
     }
     fields.update(overrides)
     return SharedModelSpec.model_validate(fields)
