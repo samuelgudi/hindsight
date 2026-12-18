@@ -1,5 +1,4 @@
 import asyncio
-import contextvars
 import threading
 import time
 from unittest.mock import MagicMock, patch
@@ -74,37 +73,23 @@ async def test_local_embeddings_read_the_dimension_on_every_supported_version(me
     assert embeddings.dimension == 8
 
 
-async def test_local_embeddings_run_on_a_fixed_pool_and_keep_the_callers_context(monkeypatch):
+async def test_local_embeddings_run_every_pass_on_the_model_worker_thread():
     """#6110: every thread that runs torch keeps its own native pools for life, so
-    forward passes must stay on the model's own fixed pool, however many callers come
-    in at once — not spread over the default executor's threads."""
-    monkeypatch.setattr(LocalSTEmbeddings, "_executor", None)
-    bank: contextvars.ContextVar[str] = contextvars.ContextVar("bank")
+    forward passes must stay on the model's one worker thread, however many callers
+    come in at once — not spread over the default executor's threads."""
     threads: set[str] = set()
-    seen_banks: set[str] = set()
 
     def encode_query(texts, **_):
         threads.add(threading.current_thread().name)
-        seen_banks.add(bank.get())
         time.sleep(0.01)  # hold the thread so callers pile up
         return np.zeros((len(texts), 1), dtype=np.float32)
 
     model = MagicMock()
     model.encode_query.side_effect = encode_query
-    embeddings = LocalSTEmbeddings(max_concurrent=2)
+    embeddings = LocalSTEmbeddings()
     embeddings._model = model
 
-    async def caller(i: int) -> None:
-        bank.set(f"bank-{i}")
-        await embeddings.encode_query([f"q{i}"])
+    results = await asyncio.gather(*(embeddings.encode_query([f"q{i}"]) for i in range(20)))
 
-    try:
-        with patch("hindsight_api.engine.embeddings.release_local_inference_memory"):
-            await asyncio.gather(*(caller(i) for i in range(20)))
-    finally:
-        if LocalSTEmbeddings._executor is not None:
-            LocalSTEmbeddings._executor.shutdown(wait=True)
-
-    assert len(threads) <= 2
-    assert all(name.startswith("local-embeddings") for name in threads)
-    assert seen_banks == {f"bank-{i}" for i in range(20)}
+    assert results == [[[0.0]]] * 20
+    assert len(threads) == 1
